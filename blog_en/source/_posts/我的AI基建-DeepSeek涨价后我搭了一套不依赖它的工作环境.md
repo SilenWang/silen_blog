@@ -1,7 +1,7 @@
 ---
 title: "My AI Infrastructure: After DeepSeek Raised Prices, I Built a Workspace That Doesn't Depend on Its API"
 categories: AI
-date: 2026-11-07 20:30:00
+date: 2026-11-29 20:30:00
 tags:
   - AI
   - DeepSeek
@@ -16,9 +16,14 @@ tags:
   - MCP
   - Claude-Science
   - Self-hosted
+  - Local deployment
+  - Strata
+  - Qwen
+  - RTX3060
+  - Quantization
 ---
 
-> **One thing to get out of the way first**: this post was started at the end of August and is going out in early November — two whole months. Not purely laziness: every time I got ready to hit publish, something in the draft had changed again — a middleware torn out, a runtime deleted, a gateway layer swapped, a browser shoved into the container. Infrastructure posts can only really be shipped as snapshots, so this is the November snapshot. Everything I wrote about in the past tense stays in, unvarnished — no pretending I had it figured out from day one.
+> **One thing to get out of the way first**: this post was started at the end of August and is going out at the end of November — three whole months. Not purely laziness: every time I got ready to hit publish, something in the draft had changed again — a middleware torn out, a runtime deleted, a gateway layer swapped, a browser shoved into the container. Infrastructure posts can only really be shipped as snapshots, so this is the late-November snapshot. Everything I wrote about in the past tense stays in, unvarnished — no pretending I had it figured out from day one.
 
 My day-to-day work is heavily multi-model and multi-agent now: several agents running in parallel across different projects, backed by a whole shelf of model vendors. Running a lot of work like this — reliably *and* cheaply — can't be held together with ad-hoc config edits. So after DeepSeek's price hike, instead of spending more effort on "how do I spend less", I flipped the question: **I need my own infrastructure, so that any single vendor failing (price hike, slowdown, protocol change, bad afternoon) costs me one leg, not the whole house.**
 
@@ -26,7 +31,7 @@ My day-to-day work is heavily multi-model and multi-agent now: several agents ru
 
 ## What this infrastructure has to provide
 
-Once thought through, the requirement splits into four pieces, each answering a different class of real incidents:
+Once thought through, the requirement splits into five pieces, each answering a different class of real incidents:
 
 **1. Agent runtime.** My work laptop loses power and network — and when it does, half-finished tasks die with it. Agents have been my main workforce for a long stretch now; parking that workforce on a laptop that can trip a breaker is untenable. Tasks need to live on a board, get claimed by a runtime, and execute in a container independent of my machine — if the machine dies, the task stays in the queue. For this layer I use {% post_link Multica-AI原生的任务管理平台 [Multica] %} (my assessment of the idea is in {% post_link 开源平替Claude_Managed_Agents的Multica到底是什么 [this post] %}, and the daily-use gripes are in {% post_link AI工具使用体验与吐槽-Multica-MiniMax-Google-One-Gemini [this one] %}); the runtime itself is a container I built.
 
@@ -36,11 +41,13 @@ Once thought through, the requirement splits into four pieces, each answering a 
 
 **4. An MCP gateway (not built yet, but planned).** The more tools an agent can reach, the better — but tools have management costs too: dozens of MCP servers' configs, auth, and versions scattered across agent configs will spiral eventually. I want another layer that aggregates and governs tools. There are two routes for tool reuse, skills and MCP; I lean toward MCP — it's protocol-level reuse, naturally portable across agents, while skills feel like one agent's private assets.
 
-Put together, the trend is clear: my AI infrastructure is not "one gateway project" — **runtime, vendors, protocol, and tools each need their own owner**, each layer mine, with vendors as the outermost replaceable skin.
+**5. My own compute.** The first four all come down to "how do I buy cheap, stable tokens". There is another route: move the model under my own desk — one 12 GB card, one open model that is good enough. It solves neither speed nor the ceiling on capability, but it is the only layer that still answers when every vendor raises prices, stalls, or the network simply goes away — because what you pay for is electricity and disk, not an invoice.
+
+Put together, the trend is clear: my AI infrastructure is not "one gateway project" — **runtime, vendors, protocol, tools, plus a layer of my own compute: five layers, each needing its own owner**, each layer mine, with vendors as the outermost replaceable skin.
 
 ## One exception: the research workbench doesn't follow this rule
 
-Those four points are the rules I set for myself — but there is one workbench I deliberately kept outside them: **Claude Science**.
+Those five points are the rules I set for myself — but there is one workbench I deliberately kept outside them: **Claude Science**.
 
 It's {% post_link Claude-Science-的好处与不完善之处 [the workbench I use for research] %}; when I {% post_link 把Claude-Science装进Docker容器 [packed it into a Docker container] %}, a thin API Bridge swapped its backend to DeepSeek's official API in Anthropic-compatible mode, so I never had to hold an Anthropic key. It is **a separate thing** from the infrastructure above: not part of Multica, no shared runtime.
 
@@ -82,6 +89,28 @@ The real lesson of this layer: **a runtime isn't a program, it's a pile of conve
 ### Vendors: old pitfalls unfixed, new ones keep coming
 
 omniroute's three pitfalls (search interception not firing, brand-new vendors not syncing quota, heavy concurrent tasks disabled by default) are already covered in {% post_link Omniroute-DeepSeek涨价后-一个Key管起所有Token-Plan [the previous post] %}, so I won't repeat them. The real lesson of this layer: **multi-basket costs more to maintain than expected** — more baskets means more glue between baskets, and the glue itself becomes a new single point of failure. That prediction then came true on the glue: omniroute, the middleware layer itself, was eventually cut out of the runtime altogether, upstream consolidated into new-api, falling back to the official API directly when no token is configured. Skipping a layer is tempting, but maintaining two chains always costs more than maintaining one.
+
+### Local compute: the fifth basket on a 12 GB card
+
+The other thing I did after the price hike was move a model back under my own desk. The machine is a Linux box with an RTX 3060 12 GB and 128 GiB of RAM, which also happens to run containers and repos day to day. The justification is simple: the first four layers all answer "how do I buy", and only this one answers "what do I do when I can't buy".
+
+By common sense a 12 GB card can't even hold a 27B model at Q4 — but MoE changes that premise. Each token activates only a small subset of experts, so the rest of the expert weights can live in RAM or even on SSD and be swapped in on demand. The engine is Strata (expert weights are scheduled by heat across VRAM / RAM / SSD); pixi manages dependencies and tasks, Docker runs the engine, and one compose service holds three sets of model parameters, switched by editing `.env`:
+
+| Model | What 12 GB buys you | What it costs outside VRAM |
+|---|---|---|
+| Qwen3.8-Flash-Next (`IQ2_XS`, default) | 128K context | 68 GB of weights to download, ~46 GiB resident RAM |
+| Qwen3.6-35B-A3B (`UD-Q4_K_XL`) | 32K (128K if there's headroom) | 22.9 GB of weights, 32 GiB RAM and up |
+| Inkling 2 Mini (`SQ-10`) | 32K (the model itself goes to 1M) | 10.5 GB of weights, 16 GiB RAM and up |
+
+That it reaches "usable" at all is a bit counter-intuitive: on the 3060, Flash-Next at `IQ2_XS` measured 40–46 tok/s decode, ~900 tok/s prefill on a 32K prompt (about two minutes for the first 128K prefill). That isn't "it emits tokens" territory, that's "you can hand it a long document" territory. Then come the pitfalls — everything the sentence "a 12 GB card can run a large model" doesn't say:
+
+- **The bottleneck isn't VRAM, it's RAM and disk.** 12 GB is merely the engine's floor; what decides whether you can boot at all is the ~46 GiB of resident RAM and the 68 GB of weights. I first put the weights on a mechanical disk and every load started at five minutes; moved to NVMe it's 20–30 seconds — more than a tenfold difference in feel. I also scared myself with a side calculation: would loading three or four times a day wear out the SSD? That's mechanical-disk-era intuition — loading is pure read, write amplification is effectively zero, and even computed the most pessimistic way (as if it were writing a full 600 TBW) it lasts nine years, well past the warranty. **The part that most needs upgrading on this layer is never the GPU; it's the disk the weights sit on.**
+- **One card is one teller window.** A single 12 GB card defaults to one processing slot, so multiple tasks queue and run serially. That isn't a misconfiguration — it's the engine doing arithmetic on VRAM: `PARALLEL=2` gets walked back to 1, and the log shows `batch_slots=1`. Nor is switching between sessions shared KV: it's parking and restoring — when a session finishes, its state is parked in host RAM, and when it comes back it's copied into VRAM (about 1.5 s at 128K), an order of magnitude faster than re-prefilling. But **after the 30-minute idle unload, all of that state is gone**, and the next request re-reads the history from scratch. So the honest role for this route is "one person, serial, willing to wait" — not "multiple agents in parallel".
+- **I built two services at first, and later found it was waste.** Initially llama.cpp served 35B-A3B on 8080 while Strata served Flash-Next on 8081 — two configs, two sets of docs. Later I realised Strata can carry 35B-A3B itself, so it collapsed into a single service switched via `.env`; the price was that leaving the old container around collides on the port, and that switches have to reuse weights and presets instead of re-downloading. **Two baskets turned out to be one basket.** That "duplicate first, merge later" detour is one infrastructure keeps walking.
+- **Its failures are quieter than the cloud's.** The 30-minute idle unload is a good design (it frees VRAM), but for a stretch the model could not be brought back up after an unload: requests returned 503, reporting that the engine had failed to start three times in ten minutes. The cause had nothing to do with the model — the container gets its GPU through NVIDIA's legacy hook, so the device is only written into the filter rules that exist at creation time, while systemd's own device allowlist doesn't contain the NVIDIA device numbers. Any `systemctl daemon-reload` on the host (snapd's automatic refresh triggers one) rebuilds the filter rules from its own list, and a long-running container loses the GPU: `open` on the device inside the container returns `EPERM`, `nvidia-smi` reports `NVML Unknown Error`, and there is not a single line in dmesg or the journal. What made it worse is that a newly created container on the same host was perfectly fine, and `docker restart` fixed it — so it looked like an intermittent fault. It took a controlled experiment to pin down: `--gpus all` never lands in `DeviceAllow`, while explicitly declaring `/dev/nvidiactl`, `/dev/nvidia0`, `/dev/nvidia-uvm` does. The fix was three `devices` lines in the compose file, then actually running a `daemon-reload` to verify — the devices still open, `nvidia-smi` is fine, health checks pass continuously. **Local-deployment pitfalls mostly don't live in the model; they live in the seam between the container and the host, and they're silent — no logs at all, just 503s starting one day.**
+- **Local models still can't carry an agent's daily work.** I tried running tasks through dsh's minimal mode against locally quantized qwen3.8-flash / 27B, and the result was that a quarter of the way into the conversation it started compacting context over and over while the task went nowhere. Checking the community showed this isn't a one-off (close to ten different users in the dsh repo reported compaction triggering at 25%–40%), and the root cause is that the `headroom` term in the trigger formula is an absolute number that doesn't scale with the window — minimal mode removes one layer of tool-output trimming and makes it worse. The conclusion isn't "local models are useless", it's a fairly specific division of labour: **they're fine for lightweight, offline work that doesn't need long context and doesn't have to get it right in one pass; parallel agents and thirty-step tasks still belong in the cloud for now.**
+
+So the point of the fifth basket isn't to replace the API — it can't, both the speed and the capability ceiling are right there. The point is a floor: when every vendor raises prices at once, stalls at once, or the network drops, the machine under the desk is still on and the runbook is still there. Degraded, but not down. Build infrastructure long enough and you find the expensive part was never the bill — it's not having a Plan B.
 
 ### The protocol layer: the one a weekend couldn't fix
 
@@ -134,6 +163,6 @@ The protocol layer above: I spent one weekend on it and didn't solve it. Half of
 
 But run the other ledger. I computed agent ROI seriously in {% post_link 对Agent收益的思考 [this post] %}: an agent's value hinges on running *uninterrupted*. One vendor slowdown, one price change, one protocol mismatch — and the whole pipeline stops. **The value of infrastructure shows up precisely in the days you don't notice it**: nothing happens, tasks finish, and you forget you were debugging a gateway last week.
 
-The current setup is still far from elegant: a four-layer chain, no single source of truth for config, zero cost observability, no health checks. Two layers went back out the door along the way — one middleware, one runtime still in its unstable phase — and removing takes more time than installing. But "swap vendors tomorrow" went from "rewrite every client's config" to "change one line, maybe patch one protocol translation".
+The current setup is still far from elegant: five layers of infrastructure, a four-layer request chain, no single source of truth for config, zero cost observability, no health checks. Two layers went back out the door along the way — one middleware, one runtime still in its unstable phase — and removing takes more time than installing. But "swap vendors tomorrow" went from "rewrite every client's config" to "change one line, maybe patch one protocol translation".
 
-Infrastructure that one weekend couldn't finish — next weekend, keep building. As for this post: two months late, but it's finally out. When I started it I thought I was documenting infrastructure that had settled; by the end I realised I was documenting something still changing shape.
+Infrastructure that one weekend couldn't finish — next weekend, keep building. As for this post: three months late, but it's finally out. When I started it I thought I was documenting infrastructure that had settled; by the end I realised I was documenting something still changing shape.
