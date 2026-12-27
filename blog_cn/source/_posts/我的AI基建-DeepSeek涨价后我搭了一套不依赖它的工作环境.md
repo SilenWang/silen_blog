@@ -48,7 +48,7 @@ tags:
 
 #### 3.1 外部供应商：便宜的 Token Plan
 
-每家 token plan 商家都有故障日和限流日，只能多商家、多账户，谁正常用谁。选型和省钱的逻辑（包括“最甜档位”的悖论）在 {% post_link Omniroute-DeepSeek涨价后-一个Key管起所有Token-Plan [上一篇] %} 里写过，价格战背景见 {% post_link DeepSeek-永久降价-大模型价格战的新玩法 [这篇] %}，用量量级见 {% post_link 三个月Token消耗暴涨13倍-我的AI工作流演变记录 [这里] %}。买 token 看似最外层，其实最容易被低估。
+每家 token plan 商家都有故障日和限流日，只能多商家、多账户，谁正常用谁。选型和省钱的逻辑（包括“最甜档位”的悖论）在 {% post_link Omniroute-DeepSeek涨价后-一个Key管起所有Token-Plan [上一篇] %} 里写过，用量量级见 {% post_link 三个月Token消耗暴涨13倍-我的AI工作流演变记录 [这里] %}。买 token 看似简单，其实真选起来也是非常费劲。
 
 #### 3.2 供应商管理：New-API
 
@@ -62,13 +62,13 @@ tags:
 
 到现在依然如此。上游上新模型（比如 `deepseek-v4.1-flash`），网关登记完，还得在每个客户端的清单里声明它能否看图，因为网关的 `/v1/models` 不带能力字段。dsh 和 CLIProxyAPI 的清单已改为启动时从网关动态生成，加模型只要重启容器；但 opencode 的 modalities、Codex 的 catalog、dsh 的 input 仍要各写一遍：“能看图”这种事实本该只有一处，实际有三四处在同步。
 
-第二代 omniroute 解决了“发到哪家”，没解决“用什么协议发”。统一入口和 key 很漂亮，但协议债一分没还：它假设客户端与上游方言一致，我的 agent 们不是。
+第二代 omniroute 解决了“发到哪家”，没解决“用什么协议发”。统一入口和 key 很漂亮，但协议债一分没还：它假设客户端与上游方言一致，然而我的 agent 们并不是。
 
-第三代死在 responses 上。换 new-api 本想统一协议，结果它不支持 OpenAI 的 responses，而 Codex 只会这一种。这不是配置能绕的，是两端协议栈对不上，我在 {% post_link API-互不兼容-OpenAI和Anthropic的打印机耗材垄断策略 [《AI 时代的打印机耗材垄断》] %} 里吐槽过。
+第三代的麻烦出在 responses api 上。换 new-api 本想统一协议，结果它当时不支持 OpenAI 的 responses api，而 Codex 只会这一种。这不是配置能绕的，是两端协议栈对不上，我在 {% post_link API-互不兼容-OpenAI和Anthropic的打印机耗材垄断策略 [《AI 时代的打印机耗材垄断》] %} 里吐槽过。
 
 更麻烦的是它失败得很安静。桥接启动时会探测上游协议，能直连就不加层；可 new-api 对 `POST /v1/responses` 返回 HTTP 400，按常识 400 是“请求写错了”，探测便判定“结论不明”，跳过桥接，Codex 仍按 responses 直连，每次必败。改成“非 200 就启用桥接”才稳住；后来对 new-api 这类已知上游干脆不再探测，始终启用。协议层的坏消息常常长得像好消息：没有异常栈，没有报错，只是该开的那层没开。
 
-第四代再加一层 CLIProxyAPI，专门做协议转换。
+于是我第四代加了一层 CLIProxyAPI，专门做协议转换。
 
 ```
 Codex → CLIProxyAPI(:8317) → new-api → 各家供应商
