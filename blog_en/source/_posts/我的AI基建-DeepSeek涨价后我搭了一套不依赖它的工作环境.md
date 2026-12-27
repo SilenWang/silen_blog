@@ -40,7 +40,7 @@ Tools mean the command-line tools inside the container. An agent's ability leans
 
 I also do bioinformatics analysis, so I need a more specialised workbench. For months that was Claude Science, but it is a closed tool from Anthropic and hard to automate, so I switched to bio-mcp.
 
-Network access needs no explanation: easy to say, hard to make reliable, so I'll skip it here.
+Network I'll skip, but search deserves its own note. With third-party APIs, search was always awkward: most vendors sell inference and give you no web or search tools. So I installed egolite-linux, a community Linux port of ego-lite, letting the agent search and scrape through a real browser; later, moving to DeepSeek's official API together with their official search API finally made it easy, since their search API is cheap.
 
 ### 3. Utilities: stable, cheap tokens
 
