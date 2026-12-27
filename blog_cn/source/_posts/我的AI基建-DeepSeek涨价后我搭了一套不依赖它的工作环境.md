@@ -85,11 +85,7 @@ Codex → CLIProxyAPI(:8317) → new-api → 各家供应商
    → 各家供应商
 ```
 
-能用，代价是每一层都有自己的配置和默认值，故障定位变成了逐层砍链路的排除法，我相当一部分排障时间不是在修问题，是在确认到底哪一层坏了。
-
-这套胶水自己也会坏。有段时间 Codex 侧那个代理程序会周期性返回 503，刚配好的时候正常，用一阵子就开始报，重建容器又能安分几天。修完之后我记住的不是具体原因，而是刚亲手加的这一层也需要有人看着。
-
-供应商那边的约定也在改。十二月中旬 Command Code 通知从 12 月 23 日起，Provider API 的每个请求都必须在头里带一个 `CommandCode-Session-Id`，不带就 400 `session_id_required`，通知里还列出了 Claude Code、DeepSeek Harness、Codex、opencode 各家客户端各自用的会话头名字。办法没有别的，还是在网关的参数覆盖里加规则，8 条 `copy_header` 把不同的会话头统一归一化成 `CommandCode-Session-Id`，再加 1 条只在都没带时才生效的兜底值。协议接入层大概就是这样，客户端和供应商各自往前走一步，中间的翻译层就得跟着改一次。
+不过这也不是终点，供应商那边的约定也在改。十二月中旬 Command Code 通知从 12 月 23 日起，Provider API 的每个请求都必须在头里带一个 `CommandCode-Session-Id`，不带就 400 `session_id_required`，通知里还列出了 Claude Code、DeepSeek Harness、Codex、opencode 各家客户端各自用的会话头名字。办法没有别的，还是在网关的参数覆盖里加规则，8 条 `copy_header` 把不同的会话头统一归一化成 `CommandCode-Session-Id`，再加 1 条只在都没带时才生效的兜底值。协议接入层大概就是这样，客户端和供应商各自往前走一步，中间的翻译层就得跟着改一次。
 
 #### 3.3 自营产线：本地部署模型
 
