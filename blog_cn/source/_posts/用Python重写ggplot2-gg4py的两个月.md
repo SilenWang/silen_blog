@@ -125,7 +125,8 @@ IR 要做逐字节比较，就得保证同一个输入在哪台机器上算出�
 ## 现在的状态和限制
 
 - **安装**：`pip install gg4py`（内核 + IR）或 `pip install 'gg4py[render]'`（加 PNG / SVG / PDF，依赖 skia-python + uharfbuzz）。当前版本 0.1.2，wheel 约 1.1 MB。也发了 prefix.dev 的 `sylens` 频道。
-- **平台**：Python 3.12+，目前只有 Linux x86-64 能出 PNG / SVG / PDF，这是 skia-python 的限制；浏览器查看器和编辑器不受影响。
+- **平台**：Python 3.12+。目前官方支持并实测过的桌面渲染平台只有 Linux x86-64（CI 也只在 `ubuntu-latest` 上跑），浏览器查看器和编辑器不受影响。
+- **为什么只有 Linux x86-64**：不是库本身写死了架构——代码里没有按 CPU 或系统拒绝出图的逻辑，PyPI 上 `skia-python` / `uharfbuzz` 的 wheel 也覆盖 macOS 与 Windows。限制在工程侧：`pixi.toml` 只声明了 `linux-64` 且依赖一组 Linux 专属系统库，自维护的 conda 频道里 `skia-python` 只打了 `linux-64`，字体度量与参考快照也只在 Linux 上验证过。
 - **版本策略**：语法按 ggplot2 4.0.3 对等实现，只跟上游 release tag、不跟 `main`；4.1 的开发版先不动，升级时把行为变化放进 edition 开关。
 - **生态**：ggrepel、patchwork、ggpubr 这类扩展包没有直接对应（`|`、`/`、`wrap_plots()`、`align_scales()` 这些组合能力已经做了），需要的话用扩展 API 自己写。
 - **浏览器编辑器**：Pyodide 总载荷约 9.5 MB、Fast 4G 冷启动 11.8 s，只适合“打开写代码”的场景。如果把 gg4py 用在博客里，应该在构建期出静态 SVG / PNG，别让读者下载 Pyodide。

@@ -125,7 +125,8 @@ For background on how I work with AI, see {% post_link 我的AI基建-DeepSeek�
 ## Current status and limits
 
 - **Install**: `pip install gg4py` (core + IR) or `pip install 'gg4py[render]'` (adds PNG / SVG / PDF via skia-python + uharfbuzz). Current version 0.1.2; the wheel is about 1.1 MB. Also published on the prefix.dev `sylens` channel.
-- **Platform**: Python 3.12+; currently only Linux x86-64 can produce PNG / SVG / PDF (a skia-python limitation), while the browser viewer and editor are unaffected.
+- **Platform**: Python 3.12+. The only officially supported and tested desktop rendering platform is currently Linux x86-64 (CI also runs only on `ubuntu-latest`), while the browser viewer and editor are unaffected.
+- **Why Linux x86-64 only**: this is not an architecture hard-coded into the library — there is no CPU or OS check that refuses to render, and the PyPI wheels for `skia-python` / `uharfbuzz` cover macOS and Windows as well. The limit is on the engineering side: `pixi.toml` declares only `linux-64` and depends on a set of Linux-only system libraries, our self-maintained conda channel packages `skia-python` only for `linux-64`, and font metrics and reference snapshots have only been verified on Linux.
 - **Versioning**: parity with ggplot2 4.0.3, tracking upstream release tags rather than `main`; the 4.1 dev branch is untouched for now, and behavior changes will go behind edition switches when we upgrade.
 - **Ecosystem**: extension packages such as ggrepel, patchwork and ggpubr have no direct equivalent (composition with `|`, `/`, `wrap_plots()` and `align_scales()` is already there); write what you need with the extension API.
 - **Browser editor**: Pyodide totals about 9.5 MB and takes 11.8 s cold on Fast 4G, which only suits "open it and write code" scenarios. If you use gg4py on a blog, render static SVG / PNG at build time — do not make readers download Pyodide.
