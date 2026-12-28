@@ -48,7 +48,7 @@ This is where the post began, and the most important, messiest, fastest-changing
 
 #### 3.1 External vendors: cheap token plans
 
-Every token-plan vendor has bad days and rate limits, so I use multiple vendors and accounts, whoever works. The selection and saving logic (including the "sweetest tier" paradox) is in {% post_link Omniroute-DeepSeek涨价后-一个Key管起所有Token-Plan [the previous post] %}; the price-war background is in {% post_link DeepSeek-永久降价-大模型价格战的新玩法 [this one] %}; my usage scale is {% post_link 三个月Token消耗暴涨13倍-我的AI工作流演变记录 [here] %}. Buying tokens looks like the outermost layer, but it is the easiest to underestimate.
+Every token-plan vendor has bad days and rate limits, so I use multiple vendors and accounts, whoever works. The selection and saving logic (including the "sweetest tier" paradox) is in {% post_link Omniroute-DeepSeek涨价后-一个Key管起所有Token-Plan [the previous post] %}, and my usage scale is {% post_link 三个月Token消耗暴涨13倍-我的AI工作流演变记录 [here] %}. Buying tokens looks simple, but actually choosing them is a real chore.
 
 #### 3.2 Vendor management: New-API
 
@@ -62,13 +62,13 @@ Generation one was direct to the official API: Claude Code in Anthropic mode, Co
 
 That is still true. When upstream ships a model (say `deepseek-v4.1-flash`), registering it in the gateway is only half the job; each client's list must also declare whether it accepts images, because the gateway's `/v1/models` carries no capability fields. dsh and CLIProxyAPI now generate their lists from the gateway at startup, so a new model needs only a container restart; but opencode's modalities, Codex's catalog and dsh's input still each need a line. "Can it see images" should live in one place, and three or four still sync it.
 
-Generation two, omniroute, solved "which vendor" but not "which protocol". The unified entry and key were neat, but the protocol debt remained: it assumes client and upstream share a dialect, and mine don't.
+Generation two, omniroute, solved "which vendor" but not "which protocol". The unified entry and key were neat, but the protocol debt remained: it assumes client and upstream share a dialect, while my agents don't.
 
-Generation three died on responses. I moved to new-api to unify protocols, but it doesn't support OpenAI's responses, the only one Codex speaks. No config fixes that; the two stacks don't line up. I complained about it in {% post_link API-互不兼容-OpenAI和Anthropic的打印机耗材垄断策略 [the printer-ink monopoly post] %}.
+Generation three ran into trouble on the responses API. I moved to new-api to unify protocols, but at the time it didn't support OpenAI's responses API, the only one Codex speaks. No config fixes that; the two stacks don't line up. I complained about it in {% post_link API-互不兼容-OpenAI和Anthropic的打印机耗材垄断策略 [the printer-ink monopoly post] %}.
 
 What made it worse was how quietly it failed. The bridge probes the upstream at startup and skips itself if a direct connection works; new-api answers `POST /v1/responses` with HTTP 400, which common sense reads as "bad request", so the probe called it inconclusive and skipped the bridge, and Codex kept failing on direct responses. Only "enable the bridge on anything but 200" settled it; later, for known upstreams like new-api, I stopped probing and always enable it. Bad news in the protocol layer often looks like good news: no stack trace, no error, just a layer that should have been on.
 
-Generation four adds CLIProxyAPI for protocol translation.
+So for generation four I added a CLIProxyAPI layer dedicated to protocol translation.
 
 ```
 Codex → CLIProxyAPI(:8317) → new-api → vendors
